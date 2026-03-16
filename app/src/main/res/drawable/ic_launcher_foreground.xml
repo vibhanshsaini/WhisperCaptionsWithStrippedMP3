@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Microphone icon -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,22c-4.42,0 -8,3.58 -8,8v20c0,4.42 3.58,8 8,8s8,-3.58 8,-8V30c0,-4.42 -3.58,-8 -8,-8z"/>
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M70,50c0,8.84 -7.16,16 -16,16s-16,-7.16 -16,-16h-4c0,10.54 8.1,19.22 18.4,20.12V78h3.2v-7.88C65.9,69.22 74,60.54 74,50h-4z"/>
+    <!-- Waveform lines -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M34,80h40v3h-40z"
+        android:strokeWidth="0"/>
+</vector>
