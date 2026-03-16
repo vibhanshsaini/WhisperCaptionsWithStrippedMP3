@@ -39,7 +39,7 @@ Pipeline: Record → Save Video → Extract Audio → Decode to 16kHz WAV → Tr
 
 ```bash
 # 1. Clone
-git clone https://github.com/AeroVibz/WhisperCaptionsWithStrippedMP3.git
+git clone https://github.com/vibhanshsaini/WhisperCaptionsWithStrippedMP3.git
 cd WhisperCaptionsWithStrippedMP3
 
 # 2. Initialize whisper.cpp submodule
