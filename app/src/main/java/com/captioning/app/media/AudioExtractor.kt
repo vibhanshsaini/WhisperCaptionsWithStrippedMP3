@@ -4,16 +4,21 @@ import android.content.Context
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
-import android.media.MediaMuxer
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
-import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+
+data class DecodedAudio(
+    val pcmData: ShortArray,
+    val sampleRate: Int,
+    val channelCount: Int
+)
 
 class AudioExtractor(private val context: Context) {
 
@@ -24,79 +29,20 @@ class AudioExtractor(private val context: Context) {
     }
 
     /**
-     * Extract audio track from video and save as M4A (AAC).
-     * Uses MediaExtractor + MediaMuxer (remux only — no re-encoding, very fast).
-     * Returns the output file, or null on failure.
+     * Decode the audio track from a video into raw PCM.
+     * Returns DecodedAudio with the PCM samples, sample rate, and channel count.
      */
-    suspend fun extractAudio(videoUri: Uri): File? = withContext(Dispatchers.IO) {
+    suspend fun decodeAudioFromVideo(videoUri: Uri): DecodedAudio? = withContext(Dispatchers.IO) {
         val extractor = MediaExtractor()
+        var fd: ParcelFileDescriptor? = null
         try {
-            val fd = context.contentResolver.openFileDescriptor(videoUri, "r")
+            fd = context.contentResolver.openFileDescriptor(videoUri, "r")
                 ?: return@withContext null
             extractor.setDataSource(fd.fileDescriptor)
-            fd.close()
 
             val audioTrackIndex = findAudioTrack(extractor)
             if (audioTrackIndex < 0) {
                 Log.e(TAG, "No audio track found in video")
-                return@withContext null
-            }
-
-            extractor.selectTrack(audioTrackIndex)
-            val audioFormat = extractor.getTrackFormat(audioTrackIndex)
-            Log.i(TAG, "Audio format: $audioFormat")
-
-            val outputFile = File(context.cacheDir, "extracted_audio_${System.currentTimeMillis()}.m4a")
-
-            val muxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-            val muxerTrackIndex = muxer.addTrack(audioFormat)
-            muxer.start()
-
-            val bufferSize = 1024 * 1024 // 1 MB
-            val buffer = ByteBuffer.allocate(bufferSize)
-            val bufferInfo = MediaCodec.BufferInfo()
-
-            while (true) {
-                val sampleSize = extractor.readSampleData(buffer, 0)
-                if (sampleSize < 0) break
-
-                bufferInfo.offset = 0
-                bufferInfo.size = sampleSize
-                bufferInfo.presentationTimeUs = extractor.sampleTime
-                bufferInfo.flags = extractor.sampleFlags
-
-                muxer.writeSampleData(muxerTrackIndex, buffer, bufferInfo)
-                extractor.advance()
-            }
-
-            muxer.stop()
-            muxer.release()
-
-            Log.i(TAG, "Audio extracted: ${outputFile.absolutePath} (${outputFile.length()} bytes)")
-            outputFile
-        } catch (e: Exception) {
-            Log.e(TAG, "Audio extraction failed", e)
-            null
-        } finally {
-            extractor.release()
-        }
-    }
-
-    /**
-     * Decode audio from video to 16kHz mono 16-bit PCM WAV for Whisper.
-     * Uses MediaExtractor + MediaCodec to decode, then resamples.
-     */
-    suspend fun convertToWhisperWav(videoUri: Uri): File? = withContext(Dispatchers.IO) {
-        val extractor = MediaExtractor()
-        try {
-            val fd = context.contentResolver.openFileDescriptor(videoUri, "r")
-                ?: return@withContext null
-            extractor.setDataSource(fd.fileDescriptor)
-            fd.close()
-
-            val audioTrackIndex = findAudioTrack(extractor)
-            if (audioTrackIndex < 0) {
-                Log.e(TAG, "No audio track found")
                 return@withContext null
             }
 
@@ -112,7 +58,6 @@ class AudioExtractor(private val context: Context) {
             codec.configure(format, null, null, 0)
             codec.start()
 
-            // Decode all audio to PCM
             val pcmData = decodeAudioToPcm(extractor, codec)
             codec.stop()
             codec.release()
@@ -122,14 +67,46 @@ class AudioExtractor(private val context: Context) {
                 return@withContext null
             }
 
-            Log.i(TAG, "Decoded ${pcmData.size} PCM samples")
+            Log.i(TAG, "Decoded ${pcmData.size} PCM samples ($sampleRate Hz, $channelCount ch)")
+            DecodedAudio(pcmData, sampleRate, channelCount)
+        } catch (e: Exception) {
+            Log.e(TAG, "Audio decoding failed", e)
+            null
+        } finally {
+            extractor.release()
+            fd?.close()
+        }
+    }
 
+    /**
+     * Encode decoded PCM audio to MP3 using the Shine encoder (via JNI).
+     */
+    suspend fun encodePcmToMp3(decoded: DecodedAudio, outputFile: File): Boolean {
+        val encoder = Mp3Encoder()
+        return encoder.encode(
+            pcmData = decoded.pcmData,
+            sampleRate = decoded.sampleRate,
+            channels = decoded.channelCount,
+            bitrate = 128,
+            outputFile = outputFile
+        )
+    }
+
+    /**
+     * Convert decoded PCM audio to 16kHz mono 16-bit WAV for Whisper input.
+     */
+    suspend fun convertPcmToWhisperWav(decoded: DecodedAudio): File? = withContext(Dispatchers.IO) {
+        try {
             // Convert to mono if stereo
-            val monoData = if (channelCount > 1) stereoToMono(pcmData, channelCount) else pcmData
+            val monoData = if (decoded.channelCount > 1) {
+                stereoToMono(decoded.pcmData, decoded.channelCount)
+            } else {
+                decoded.pcmData
+            }
 
             // Resample to 16kHz if needed
-            val resampledData = if (sampleRate != WHISPER_SAMPLE_RATE) {
-                resample(monoData, sampleRate, WHISPER_SAMPLE_RATE)
+            val resampledData = if (decoded.sampleRate != WHISPER_SAMPLE_RATE) {
+                resample(monoData, decoded.sampleRate, WHISPER_SAMPLE_RATE)
             } else {
                 monoData
             }
@@ -138,13 +115,11 @@ class AudioExtractor(private val context: Context) {
             val wavFile = File(context.cacheDir, "whisper_input_${System.currentTimeMillis()}.wav")
             writeWavFile(wavFile, resampledData, WHISPER_SAMPLE_RATE, 1)
 
-            Log.i(TAG, "WAV created: ${wavFile.absolutePath} (${resampledData.size} samples, ${resampledData.size / WHISPER_SAMPLE_RATE.toFloat()}s)")
+            Log.i(TAG, "WAV created: ${resampledData.size} samples (${resampledData.size / WHISPER_SAMPLE_RATE.toFloat()}s)")
             wavFile
         } catch (e: Exception) {
             Log.e(TAG, "WAV conversion failed", e)
             null
-        } finally {
-            extractor.release()
         }
     }
 
@@ -194,13 +169,9 @@ class AudioExtractor(private val context: Context) {
                 }
                 codec.releaseOutputBuffer(outputIndex, false)
 
-                if (bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) {
-                    break
-                }
+                if (bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
             } else if (outputIndex == MediaCodec.INFO_TRY_AGAIN_LATER && inputDone) {
-                // Give it one more try then exit
                 val retryIndex = codec.dequeueOutputBuffer(bufferInfo, 100_000L)
-                if (retryIndex < 0) break
                 if (retryIndex >= 0) {
                     if (bufferInfo.size > 0) {
                         val outputBuffer = codec.getOutputBuffer(retryIndex)!!
@@ -213,11 +184,12 @@ class AudioExtractor(private val context: Context) {
                     }
                     codec.releaseOutputBuffer(retryIndex, false)
                     if (bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+                } else {
+                    break
                 }
             }
         }
 
-        // Merge all chunks
         val totalSize = pcmChunks.sumOf { it.size }
         val result = ShortArray(totalSize)
         var offset = 0
@@ -251,7 +223,6 @@ class AudioExtractor(private val context: Context) {
             val srcIndex = srcPos.toInt()
             val frac = srcPos - srcIndex
             if (srcIndex + 1 < input.size) {
-                // Linear interpolation
                 val sample = input[srcIndex] * (1.0 - frac) + input[srcIndex + 1] * frac
                 output[i] = sample.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
             } else if (srcIndex < input.size) {
@@ -263,29 +234,24 @@ class AudioExtractor(private val context: Context) {
 
     private fun writeWavFile(file: File, samples: ShortArray, sampleRate: Int, channels: Int) {
         val bitsPerSample = 16
-        val dataSize = samples.size * 2 // 2 bytes per short
+        val dataSize = samples.size * 2
         val byteRate = sampleRate * channels * bitsPerSample / 8
         val blockAlign = channels * bitsPerSample / 8
 
         FileOutputStream(file).use { fos ->
             val buffer = ByteBuffer.allocate(44 + dataSize).order(ByteOrder.LITTLE_ENDIAN)
 
-            // WAV header
             buffer.put("RIFF".toByteArray())
             buffer.putInt(36 + dataSize)
             buffer.put("WAVE".toByteArray())
-
-            // fmt chunk
             buffer.put("fmt ".toByteArray())
-            buffer.putInt(16) // chunk size
-            buffer.putShort(1) // PCM format
+            buffer.putInt(16)
+            buffer.putShort(1)
             buffer.putShort(channels.toShort())
             buffer.putInt(sampleRate)
             buffer.putInt(byteRate)
             buffer.putShort(blockAlign.toShort())
             buffer.putShort(bitsPerSample.toShort())
-
-            // data chunk
             buffer.put("data".toByteArray())
             buffer.putInt(dataSize)
             for (sample in samples) {

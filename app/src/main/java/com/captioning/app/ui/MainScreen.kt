@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Button
@@ -33,6 +34,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -77,6 +79,14 @@ private fun MainContent(viewModel: MainViewModel) {
                     ModelDownloadScreen(downloadProgress)
                 }
 
+                is UiState.MediaBrowser -> {
+                    MediaScreen(
+                        mediaRepository = viewModel.mediaRepository,
+                        audioDurationStore = viewModel.audioDurationStore,
+                        onBack = { viewModel.reset() }
+                    )
+                }
+
                 is UiState.Idle, is UiState.Recording -> {
                     // Camera preview
                     CameraPreview(
@@ -91,6 +101,24 @@ private fun MainContent(viewModel: MainViewModel) {
                                 .align(Alignment.TopCenter)
                                 .padding(top = 48.dp)
                         )
+                    }
+
+                    // Media folder button (top-right, only when idle)
+                    if (state is UiState.Idle) {
+                        IconButton(
+                            onClick = { viewModel.showMedia() },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 48.dp, end = 16.dp)
+                                .size(48.dp)
+                                .background(Color.Black.copy(alpha = 0.5f), CircleShape)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Folder,
+                                contentDescription = "View Media",
+                                tint = Color.White
+                            )
+                        }
                     }
 
                     // Record/Stop button
@@ -140,7 +168,8 @@ private fun MainContent(viewModel: MainViewModel) {
                 is UiState.Done -> {
                     DoneScreen(
                         transcript = state.transcript,
-                        onNewRecording = { viewModel.reset() }
+                        onNewRecording = { viewModel.reset() },
+                        onViewMedia = { viewModel.showMedia() }
                     )
                 }
 
@@ -258,7 +287,7 @@ private fun ProcessingScreen(step: String) {
 }
 
 @Composable
-private fun DoneScreen(transcript: String, onNewRecording: () -> Unit) {
+private fun DoneScreen(transcript: String, onNewRecording: () -> Unit, onViewMedia: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -288,6 +317,21 @@ private fun DoneScreen(transcript: String, onNewRecording: () -> Unit) {
             )
         ) {
             Text("New Recording")
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        OutlinedButton(
+            onClick = onViewMedia,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Folder,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("View Media")
         }
 
         Spacer(modifier = Modifier.height(16.dp))

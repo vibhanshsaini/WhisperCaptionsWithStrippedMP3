@@ -14,10 +14,26 @@ else()
 endif()
 message(STATUS "Whisper version: ${WHISPER_VERSION}")
 
-# Source files: whisper core + our JNI bridge
+# Shine MP3 encoder sources
+set(SHINE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/shine/src/lib)
+set(SHINE_SOURCES
+    ${SHINE_DIR}/bitstream.c
+    ${SHINE_DIR}/huffman.c
+    ${SHINE_DIR}/l3bitstream.c
+    ${SHINE_DIR}/l3loop.c
+    ${SHINE_DIR}/l3mdct.c
+    ${SHINE_DIR}/l3subband.c
+    ${SHINE_DIR}/layer3.c
+    ${SHINE_DIR}/reservoir.c
+    ${SHINE_DIR}/tables.c
+)
+
+# Source files: whisper core + shine encoder + JNI bridges
 set(SOURCE_FILES
     ${WHISPER_LIB_DIR}/src/whisper.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/whisper-jni.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/shine-jni.c
+    ${SHINE_SOURCES}
 )
 
 find_library(LOG_LIB log)
@@ -66,5 +82,6 @@ endif()
 # Default target (always built)
 build_library("whisper")
 
-# Include whisper headers
+# Include headers for whisper and shine
 include_directories(${WHISPER_LIB_DIR}/include)
+include_directories(${SHINE_DIR})

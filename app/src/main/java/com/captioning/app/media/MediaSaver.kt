@@ -16,16 +16,12 @@ class MediaSaver(private val context: Context) {
         private const val TAG = "MediaSaver"
     }
 
-    /**
-     * Save an audio file (M4A) to the Music collection in MediaStore.
-     * Returns the content URI of the saved file, or null on failure.
-     */
     suspend fun saveAudioToGallery(audioFile: File, displayName: String): Uri? =
         withContext(Dispatchers.IO) {
             try {
                 val contentValues = ContentValues().apply {
-                    put(MediaStore.Audio.Media.DISPLAY_NAME, "$displayName.m4a")
-                    put(MediaStore.Audio.Media.MIME_TYPE, "audio/mp4")
+                    put(MediaStore.Audio.Media.DISPLAY_NAME, "$displayName.mp3")
+                    put(MediaStore.Audio.Media.MIME_TYPE, "audio/mpeg")
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         put(MediaStore.Audio.Media.RELATIVE_PATH, "Music/WhisperCaptioning")
                         put(MediaStore.Audio.Media.IS_PENDING, 1)
@@ -49,10 +45,10 @@ class MediaSaver(private val context: Context) {
                     context.contentResolver.update(uri, contentValues, null, null)
                 }
 
-                Log.i(TAG, "Audio saved to gallery: $uri")
+                Log.i(TAG, "MP3 saved to gallery: $uri")
                 uri
             } catch (e: Exception) {
-                Log.e(TAG, "Failed to save audio to gallery", e)
+                Log.e(TAG, "Failed to save MP3 to gallery", e)
                 null
             }
         }
