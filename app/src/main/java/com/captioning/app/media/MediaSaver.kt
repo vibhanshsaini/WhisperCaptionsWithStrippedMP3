@@ -16,6 +16,41 @@ class MediaSaver(private val context: Context) {
         private const val TAG = "MediaSaver"
     }
 
+    suspend fun saveSrtToDownloads(srtContent: String, displayName: String): Uri? =
+        withContext(Dispatchers.IO) {
+            try {
+                val contentValues = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, "$displayName.srt")
+                    put(MediaStore.Downloads.MIME_TYPE, "application/x-subrip")
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        put(MediaStore.Downloads.RELATIVE_PATH, "Download/WhisperCaptioning")
+                        put(MediaStore.Downloads.IS_PENDING, 1)
+                    }
+                }
+
+                val uri = context.contentResolver.insert(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    contentValues
+                ) ?: return@withContext null
+
+                context.contentResolver.openOutputStream(uri)?.use { output ->
+                    output.write(srtContent.toByteArray(Charsets.UTF_8))
+                }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    contentValues.clear()
+                    contentValues.put(MediaStore.Downloads.IS_PENDING, 0)
+                    context.contentResolver.update(uri, contentValues, null, null)
+                }
+
+                Log.i(TAG, "SRT saved to downloads: $uri")
+                uri
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to save SRT", e)
+                null
+            }
+        }
+
     suspend fun saveAudioToGallery(audioFile: File, displayName: String): Uri? =
         withContext(Dispatchers.IO) {
             try {

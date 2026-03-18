@@ -2,6 +2,7 @@ package com.captioning.app.viewmodel
 
 import android.app.Application
 import android.net.Uri
+import android.provider.MediaStore
 import android.util.Log
 import androidx.camera.video.Recorder
 import androidx.camera.video.VideoCapture
@@ -14,6 +15,7 @@ import com.captioning.app.media.AudioExtractor
 import com.captioning.app.media.MediaSaver
 import com.captioning.app.media.VideoRecorder
 import com.captioning.app.util.AudioConverter
+import com.captioning.app.util.SrtGenerator
 import com.captioning.app.whisper.WhisperContext
 import com.captioning.app.whisper.WhisperModelManager
 import kotlinx.coroutines.delay
@@ -106,7 +108,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             var wavTempFile: File? = null
 
             try {
-                val audioStartTime = System.currentTimeMillis()
+                // Extract timestamp from video filename for unified naming
+                val videoName = getDisplayName(videoUri)
+                val sessionTimestamp = videoName
+                    ?.substringAfter("VID_", "")
+                    ?.substringBefore(".")
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
+                        .format(System.currentTimeMillis())
+
+                val mp3StartTime = System.currentTimeMillis()
 
                 // Step 1: Decode audio to PCM (one-time decode)
                 _uiState.value = UiState.Processing("Decoding audio...")
@@ -120,18 +131,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (!mp3Success) throw Exception("Failed to encode MP3")
 
                 // Step 3: Save MP3 to gallery
-                _uiState.value = UiState.Processing("Saving MP3 to gallery...")
-                val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
-                    .format(System.currentTimeMillis())
-                val audioFileName = "AUD_$timestamp.mp3"
-                mediaSaver.saveAudioToGallery(mp3TempFile, "AUD_$timestamp")
+                _uiState.value = UiState.Processing("Saving MP3...")
+                val audioFileName = "AUD_$sessionTimestamp.mp3"
+                mediaSaver.saveAudioToGallery(mp3TempFile, "AUD_$sessionTimestamp")
 
-                // Record audio extraction duration
-                val audioDurationSec = (System.currentTimeMillis() - audioStartTime) / 1000.0
-                audioDurationStore.saveDuration(audioFileName, audioDurationSec)
-                Log.i(TAG, "Audio extraction took ${audioDurationSec}s")
+                val mp3DurationSec = (System.currentTimeMillis() - mp3StartTime) / 1000.0
+                audioDurationStore.saveDuration(audioFileName, mp3DurationSec)
+                Log.i(TAG, "MP3 extraction took ${mp3DurationSec}s")
 
                 // Step 4: Convert PCM to 16kHz WAV for Whisper
+                val srtStartTime = System.currentTimeMillis()
                 _uiState.value = UiState.Processing("Preparing for transcription...")
                 wavTempFile = audioExtractor.convertPcmToWhisperWav(decoded)
                     ?: throw Exception("Failed to create WAV for Whisper")
@@ -142,11 +151,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     whisperContext = WhisperContext.createFromFile(modelManager.modelPath)
                 }
 
-                // Step 6: Transcribe
+                // Step 6: Transcribe with timestamps
                 _uiState.value = UiState.Processing("Transcribing with Whisper...")
                 val audioSamples = AudioConverter.readWavAsFloatArray(wavTempFile)
-                val transcript = whisperContext!!.transcribe(audioSamples)
+                val segments = whisperContext!!.transcribeWithTimestamps(audioSamples)
 
+                // Step 7: Generate and save SRT
+                _uiState.value = UiState.Processing("Saving subtitles...")
+                val srtContent = SrtGenerator.generate(segments)
+                val srtFileName = "CAP_$sessionTimestamp.srt"
+                mediaSaver.saveSrtToDownloads(srtContent, "CAP_$sessionTimestamp")
+
+                val srtDurationSec = (System.currentTimeMillis() - srtStartTime) / 1000.0
+                audioDurationStore.saveSrtDuration(srtFileName, srtDurationSec)
+                Log.i(TAG, "SRT generation took ${srtDurationSec}s")
+
+                val transcript = segments.joinToString(" ") { it.text.trim() }
                 _uiState.value = UiState.Done(transcript)
                 Log.i(TAG, "Pipeline complete. Transcript: ${transcript.take(100)}...")
 
@@ -154,11 +174,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 Log.e(TAG, "Processing failed", e)
                 _uiState.value = UiState.Error("Processing failed: ${e.message}")
             } finally {
-                // Always clean up temp files
                 mp3TempFile?.delete()
                 wavTempFile?.delete()
             }
         }
+    }
+
+    private fun getDisplayName(uri: Uri): String? {
+        val projection = arrayOf(MediaStore.Video.Media.DISPLAY_NAME)
+        context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                return cursor.getString(0)
+            }
+        }
+        return null
     }
 
     fun showMedia() {

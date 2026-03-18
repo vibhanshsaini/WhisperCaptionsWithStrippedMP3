@@ -300,6 +300,14 @@ private fun DoneScreen(transcript: String, onNewRecording: () -> Unit, onViewMed
             style = MaterialTheme.typography.headlineSmall
         )
 
+        Spacer(modifier = Modifier.height(4.dp))
+
+        Text(
+            text = "MP3 and SRT subtitles saved",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
         Spacer(modifier = Modifier.height(16.dp))
 
         TranscriptView(

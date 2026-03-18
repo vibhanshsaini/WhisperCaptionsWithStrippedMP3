@@ -85,7 +85,7 @@ Java_com_captioning_app_whisper_WhisperContext_nativeTranscribe(
 
     struct whisper_full_params params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
     params.print_progress   = 0;
-    params.print_timestamps = 0;
+    params.print_timestamps = 1;
     params.print_realtime   = 0;
     params.print_special    = 0;
     params.n_threads        = num_threads;
@@ -103,11 +103,12 @@ Java_com_captioning_app_whisper_WhisperContext_nativeTranscribe(
     int n_segments = whisper_full_n_segments(ctx);
     LOGI("Transcription complete: %d segments", n_segments);
 
-    // Calculate total size needed
+    // Calculate total size needed: each segment is "t0|t1|text\n"
+    // 20 chars for t0, 20 for t1, 2 pipes, 1 newline = 43 overhead per segment
     size_t total_len = 0;
     for (int i = 0; i < n_segments; i++) {
         const char *text = whisper_full_get_segment_text(ctx, i);
-        if (text) total_len += strlen(text) + 1;
+        total_len += (text ? strlen(text) : 0) + 43;
     }
 
     if (total_len == 0) {
@@ -115,11 +116,16 @@ Java_com_captioning_app_whisper_WhisperContext_nativeTranscribe(
     }
 
     char *result = (char *)calloc(total_len + 1, sizeof(char));
+    char line_prefix[64];
     for (int i = 0; i < n_segments; i++) {
+        int64_t t0 = whisper_full_get_segment_t0(ctx, i);
+        int64_t t1 = whisper_full_get_segment_t1(ctx, i);
         const char *text = whisper_full_get_segment_text(ctx, i);
         if (text) {
+            snprintf(line_prefix, sizeof(line_prefix), "%lld|%lld|", (long long)t0, (long long)t1);
+            strcat(result, line_prefix);
             strcat(result, text);
-            if (i < n_segments - 1) strcat(result, " ");
+            if (i < n_segments - 1) strcat(result, "\n");
         }
     }
 

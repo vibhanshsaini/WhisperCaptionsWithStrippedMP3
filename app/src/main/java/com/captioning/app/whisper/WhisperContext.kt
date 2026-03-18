@@ -5,6 +5,12 @@ import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+data class WhisperSegment(
+    val t0Cs: Long,
+    val t1Cs: Long,
+    val text: String
+)
+
 class WhisperContext private constructor(private var nativePtr: Long) {
 
     companion object {
@@ -43,14 +49,27 @@ class WhisperContext private constructor(private var nativePtr: Long) {
             }
     }
 
-    suspend fun transcribe(audioSamples: FloatArray, numThreads: Int = 4): String =
+    suspend fun transcribeWithTimestamps(audioSamples: FloatArray, numThreads: Int = 4): List<WhisperSegment> =
         withContext(Dispatchers.Default) {
             require(nativePtr != 0L) { "WhisperContext already released" }
             Log.i(TAG, "Starting transcription of ${audioSamples.size} samples")
-            val result = nativeTranscribe(nativePtr, audioSamples, numThreads)
-            Log.i(TAG, "Transcription complete: ${result.length} chars")
-            result.trim()
+            val raw = nativeTranscribe(nativePtr, audioSamples, numThreads)
+            Log.i(TAG, "Transcription complete: ${raw.length} chars")
+            raw.trim().lines().mapNotNull { line ->
+                val parts = line.split("|", limit = 3)
+                if (parts.size == 3) {
+                    WhisperSegment(
+                        t0Cs = parts[0].toLongOrNull() ?: return@mapNotNull null,
+                        t1Cs = parts[1].toLongOrNull() ?: return@mapNotNull null,
+                        text = parts[2]
+                    )
+                } else null
+            }
         }
+
+    suspend fun transcribe(audioSamples: FloatArray, numThreads: Int = 4): String {
+        return transcribeWithTimestamps(audioSamples, numThreads).joinToString(" ") { it.text.trim() }
+    }
 
     fun release() {
         if (nativePtr != 0L) {

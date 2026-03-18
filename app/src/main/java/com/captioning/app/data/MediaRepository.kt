@@ -13,7 +13,78 @@ data class MediaItem(
     val durationMs: Long
 )
 
+data class RecordingSession(
+    val sessionTimestamp: String,
+    val video: MediaItem?,
+    val audio: MediaItem?,
+    val srt: MediaItem?
+)
+
 class MediaRepository(private val context: Context) {
+
+    private val timestampRegex = Regex("""(?:VID|AUD|CAP)_(\d{8}_\d{6})""")
+
+    fun getSessions(): List<RecordingSession> {
+        val videos = getVideos()
+        val audioFiles = getAudioFiles()
+        val srtFiles = getSrtFiles()
+
+        val videoMap = videos.associateBy { timestampRegex.find(it.displayName)?.groupValues?.get(1) }
+        val audioMap = audioFiles.associateBy { timestampRegex.find(it.displayName)?.groupValues?.get(1) }
+        val srtMap = srtFiles.associateBy { timestampRegex.find(it.displayName)?.groupValues?.get(1) }
+
+        val allTimestamps = (videoMap.keys + audioMap.keys + srtMap.keys)
+            .filterNotNull()
+            .toSortedSet()
+            .reversed()
+
+        return allTimestamps.map { ts ->
+            RecordingSession(
+                sessionTimestamp = ts,
+                video = videoMap[ts],
+                audio = audioMap[ts],
+                srt = srtMap[ts]
+            )
+        }
+    }
+
+    fun getSrtFiles(): List<MediaItem> {
+        val items = mutableListOf<MediaItem>()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return items
+
+        val projection = arrayOf(
+            MediaStore.Downloads._ID,
+            MediaStore.Downloads.DISPLAY_NAME,
+            MediaStore.Downloads.SIZE,
+            MediaStore.Downloads.DATE_ADDED
+        )
+        val selection = "${MediaStore.Downloads.RELATIVE_PATH} LIKE ? AND ${MediaStore.Downloads.DISPLAY_NAME} LIKE ?"
+        val selectionArgs = arrayOf("%WhisperCaptioning%", "%.srt")
+        val sortOrder = "${MediaStore.Downloads.DATE_ADDED} DESC"
+
+        context.contentResolver.query(
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+            projection, selection, selectionArgs, sortOrder
+        )?.use { cursor ->
+            val idCol = cursor.getColumnIndexOrThrow(MediaStore.Downloads._ID)
+            val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Downloads.DISPLAY_NAME)
+            val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Downloads.SIZE)
+            val dateCol = cursor.getColumnIndexOrThrow(MediaStore.Downloads.DATE_ADDED)
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(idCol)
+                items.add(
+                    MediaItem(
+                        uri = Uri.withAppendedPath(MediaStore.Downloads.EXTERNAL_CONTENT_URI, id.toString()),
+                        displayName = cursor.getString(nameCol) ?: "Unknown",
+                        size = cursor.getLong(sizeCol),
+                        dateAdded = cursor.getLong(dateCol),
+                        durationMs = 0
+                    )
+                )
+            }
+        }
+        return items
+    }
 
     fun getVideos(): List<MediaItem> {
         val items = mutableListOf<MediaItem>()

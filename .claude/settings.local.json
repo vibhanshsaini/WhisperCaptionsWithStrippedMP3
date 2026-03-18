@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "allow": [
+      "WebFetch(domain:github.com)",
+      "Bash(gradle --version)",
+      "Bash(gh repo create AeroVibz/Claude-Mp3-Whisper-Captioning --public --source=. --remote=origin --description \"Android app: record video, extract audio, transcribe on-device with whisper.cpp\")",
+      "Bash(where gh)",
+      "Bash(gh repo create AeroVibz/WhisperCaptionsWithStrippedMP3 --public --description \"Android app: record video, extract audio, transcribe on-device with whisper.cpp\" --source=. --remote=origin --push)",
+      "Bash(\"/c/Program Files/GitHub CLI/gh.exe\" repo create AeroVibz/WhisperCaptionsWithStrippedMP3 --public --description \"Android app: record video, extract audio, transcribe on-device with whisper.cpp\" --source=. --remote=origin --push)",
+      "Bash(\"/c/Program Files/GitHub CLI/gh.exe\" auth status)",
+      "Bash(\"/c/Program Files/GitHub CLI/gh.exe\" repo create vibhanshsaini/WhisperCaptionsWithStrippedMP3 --public --description \"Android app: record video, extract audio, transcribe on-device with whisper.cpp\" --source=. --remote=origin --push)",
+      "Bash(\"/c/Program Files/GitHub CLI/gh.exe\" repo rename Whisper-Captions-With-Stripped-MP3 --repo vibhanshsaini/WhisperCaptionsWithStrippedMP3 --yes)"
+    ]
+  }
+}
