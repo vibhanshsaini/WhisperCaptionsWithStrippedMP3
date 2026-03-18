@@ -18,6 +18,15 @@ android {
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
+
+        externalNativeBuild {
+            cmake {
+                arguments += listOf(
+                    "-DWHISPER_OPENMP=OFF",
+                    "-DGGML_OPENMP=OFF"
+                )
+            }
+        }
     }
 
     buildTypes {
