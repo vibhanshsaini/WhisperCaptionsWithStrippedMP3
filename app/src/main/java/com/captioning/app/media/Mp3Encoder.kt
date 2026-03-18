@@ -11,7 +11,9 @@ class Mp3Encoder {
     companion object {
         private const val TAG = "Mp3Encoder"
         init {
-            System.loadLibrary("whisper-jni")
+            // The JNI code for Mp3Encoder is built into the same library as Whisper.
+            // Delegate to WhisperContext to load the correct ABI-specific variant.
+            com.captioning.app.whisper.WhisperContext.ensureLibraryLoaded()
         }
     }
 

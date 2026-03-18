@@ -39,6 +39,11 @@ class WhisperContext private constructor(private var nativePtr: Long) {
             }
         }
 
+        // Calling this triggers the companion object's init block, ensuring the library is loaded.
+        fun ensureLibraryLoaded() {
+            // No-op
+        }
+
         suspend fun createFromFile(modelPath: String): WhisperContext =
             withContext(Dispatchers.IO) {
                 Log.i(TAG, "Initializing whisper context from: $modelPath")
