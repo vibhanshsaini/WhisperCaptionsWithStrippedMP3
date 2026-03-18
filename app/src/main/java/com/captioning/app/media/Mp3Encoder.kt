@@ -10,7 +10,9 @@ class Mp3Encoder {
 
     companion object {
         private const val TAG = "Mp3Encoder"
-        // Library is loaded by WhisperContext (same .so includes shine)
+        init {
+            System.loadLibrary("whisper-jni")
+        }
     }
 
     suspend fun encode(
