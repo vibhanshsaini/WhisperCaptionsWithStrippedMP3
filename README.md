@@ -5,26 +5,34 @@ An Android app that records video, extracts audio, and generates on-device trans
 ## Features
 
 - **Video Recording** — Record video using CameraX with the back camera (HD quality). Saved to `Movies/WhisperCaptioning/` in your gallery.
-- **Audio Extraction** — Automatically extracts the audio track as M4A (AAC) and saves it to `Music/WhisperCaptioning/`.
+- **Audio Extraction & Encoding** — Automatically extracts the audio track into raw PCM, and encodes it directly to an MP3 file using the `shine` encoder, saved to `Music/WhisperCaptioning/`.
 - **On-Device Transcription** — Uses the Whisper Base model (~148 MB) running entirely on-device via whisper.cpp with ARM-optimized JNI. No internet needed after initial model download.
-- **Real-Time Progress** — Step-by-step UI shows saving, extracting, and transcribing progress.
+- **SRT Generation** — Automatically builds an `.srt` subtitle file from the transcribed audio segments and saves it to your `Downloads` folder.
+- **Unified Media Browser** — A single, integrated UI list that displays all generated files (MP4, MP3, SRT) grouped by session in collapsible sections.
+- **Generation Timings** — Displays exact processing times for MP3 extraction and SRT generation relative to the end of the recording step.
 
 ## Tech Stack
 
 | Layer | Technology |
 |---|---|
-| UI | Kotlin + Jetpack Compose (Material 3) |
+| UI | Kotlin + Jetpack Compose (Material 3) with Expandable Lists |
 | Video | CameraX VideoCapture + Recorder API |
-| Audio | Android MediaExtractor + MediaCodec + MediaMuxer |
-| Transcription | whisper.cpp via JNI (C/NDK) with ARM NEON optimizations |
+| Audio | Android MediaExtractor + MediaCodec |
+| Encoding & Transcription | `shine` MP3 Encoder + `whisper.cpp` via unified JNI (C/NDK) with ARM NEON optimizations |
 | Model | Whisper Base (`ggml-base.bin`, ~148 MB, downloaded on first launch) |
 
 ## Architecture
 
-```
-UI (Compose) → MainViewModel (StateFlow) → {VideoRecorder, AudioExtractor, WhisperContext}
+```text
+UI (Compose)
+ └── MainViewModel (StateFlow)
+      ├── VideoRecorder
+      ├── AudioExtractor
+      ├── SrtGenerator
+      ├── AudioDurationStore (SharedPreferences)
+      └── WhisperContext (JNI)
 
-Pipeline: Record → Save Video → Extract Audio → Decode to 16kHz WAV → Transcribe → Display
+Pipeline: Record → Decode PCM → Encode MP3 & Save → Conver to 16kHz WAV → Transcribe → Generate & Save SRT
 ```
 
 ## Prerequisites
@@ -42,7 +50,7 @@ Pipeline: Record → Save Video → Extract Audio → Decode to 16kHz WAV → Tr
 git clone https://github.com/vibhanshsaini/Whisper-Captions-With-Stripped-MP3.git
 cd Whisper-Captions-With-Stripped-MP3
 
-# 2. Initialize whisper.cpp submodule
+# 2. Initialize whisper.cpp and shine submodules
 git submodule update --init --recursive
 
 # 3. Open in Android Studio, sync Gradle, then Run on your phone
@@ -57,19 +65,22 @@ git submodule update --init --recursive
 
 ## Project Structure
 
-```
+```text
 app/src/main/
 ├── cpp/
-│   ├── CMakeLists.txt          # NDK build (compiles whisper.cpp + ggml)
-│   ├── whisper-jni.c           # JNI bridge (init, transcribe, free)
-│   └── whisper.cpp/            # Git submodule (ggml-org/whisper.cpp)
+│   ├── CMakeLists.txt          # NDK build (compiles whisper.cpp + shine + ggml)
+│   ├── whisper-jni.c           # Whisper JNI bridge (init, transcribe, free)
+│   ├── shine-jni.c             # Shine JNI bridge (MP3 encoding)
+│   ├── whisper.cpp/            # Git submodule (ggml-org/whisper.cpp)
+│   └── shine/                  # Git submodule (toots/shine MP3 encoder)
 ├── java/com/captioning/app/
 │   ├── MainActivity.kt
-│   ├── ui/                     # Compose UI (MainScreen, CameraPreview, etc.)
+│   ├── ui/                     # Compose UI (Unified media lists, animations)
 │   ├── viewmodel/              # MainViewModel (pipeline orchestrator)
 │   ├── whisper/                # WhisperContext (JNI wrapper) + ModelManager
-│   ├── media/                  # VideoRecorder, AudioExtractor, MediaSaver
-│   └── util/                   # AudioConverter (WAV → FloatArray)
+│   ├── media/                  # VideoRecorder, AudioExtractor, Mp3Encoder, MediaSaver
+│   ├── data/                   # AudioDurationStore, MediaRepository
+│   └── util/                   # AudioConverter (WAV format), SrtGenerator
 └── res/                        # Resources (themes, strings, icons)
 ```
 
